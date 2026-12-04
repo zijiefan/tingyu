@@ -81,21 +81,14 @@ jobs:
         working-directory: ${{ github.workspace }}/moqi-im-windows
         run: |
           $log = Join-Path $env:GITHUB_WORKSPACE "nightly-build.log"
-          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\_all_in_package.ps1 `
-            -RepoRoot "$env:GITHUB_WORKSPACE\moqi-im-windows" `
-            -MoqiImeRoot "$env:GITHUB_WORKSPACE\moqi-ime" `
-            -ProtobufRoot "$env:PROTOBUF_ROOT" 2>&1 |
-            Tee-Object -FilePath $log
+          cmd /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\_all_in_package.ps1 -RepoRoot $env:GITHUB_WORKSPACE\moqi-im-windows -MoqiImeRoot $env:GITHUB_WORKSPACE\moqi-ime -ProtobufRoot $env:PROTOBUF_ROOT > $log 2>&1"
           $code = $LASTEXITCODE
+          Get-Content -LiteralPath $log | Select-Object -Last 60 | ForEach-Object { Write-Host $_ }
           if ($code -ne 0) {
-            # Surface the failure as public annotations so forks without CLI
-            # credentials can still read the compiler errors.
-            Get-Content -LiteralPath $log |
-              Select-Object -Last 40 |
-              ForEach-Object {
-                $line = $_.Line -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A'
-                "::error::$line"
-              }
+            Get-Content -LiteralPath $log | Select-Object -Last 40 | ForEach-Object {
+              $line = $_ -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A'
+              "::error::$line"
+            }
             throw "Nightly build failed with exit code $code"
           }
 
