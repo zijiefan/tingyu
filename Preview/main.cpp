@@ -763,7 +763,7 @@ private:
         if (c.rect.Y + c.rect.Height < panelRect_.Y || c.rect.Y > panelRect_.Y + panelRect_.Height) return;
         const bool hot = hoverControl_ == index;
         const Gdiplus::Font* label = fonts_.font(L"Microsoft YaHei UI", 12.5f * s, Gdiplus::FontStyleRegular);
-        const Gdiplus::Font* small = fonts_.font(L"Microsoft YaHei UI", 11 * s, Gdiplus::FontStyleRegular);
+        const Gdiplus::Font* smallFont = fonts_.font(L"Microsoft YaHei UI", 11 * s, Gdiplus::FontStyleRegular);
         const Gdiplus::Font* bold = fonts_.font(L"Microsoft YaHei UI", 12 * s, Gdiplus::FontStyleBold);
 
         switch (c.kind) {
@@ -781,8 +781,8 @@ private:
             if (c.fval) swprintf(num, 32, L"%.0f%%", c.value() * 100);
             else swprintf(num, 32, L"%d", (int)c.value());
             const std::wstring val = std::wstring(num) + (c.fval ? L"" : c.unit);
-            const float vw = measureText(g, val, *small).Width;
-            drawText(g, val, *small, color(chrome_.accentEnd),
+            const float vw = measureText(g, val, *smallFont).Width;
+            drawText(g, val, *smallFont, color(chrome_.accentEnd),
                      c.rect.X + c.rect.Width - vw, c.rect.Y + 1 * s);
             const float trackY = c.rect.Y + 26 * s;
             const float trackH = 6 * s;
@@ -843,7 +843,7 @@ private:
                                                  cell.Width - 4 * s, cell.Height - 4 * s),
                                         6 * s, color(chrome_.accent), color(chrome_.accentEnd), true);
                 }
-                drawTextCentered(g, c.options[i], *small,
+                drawTextCentered(g, c.options[i], *smallFont,
                                  active ? color(readableOn(chrome_.accent)) : color(chrome_.muted),
                                  cell);
             }
