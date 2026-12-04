@@ -80,10 +80,25 @@ jobs:
       - name: Build nightly installer
         working-directory: ${{ github.workspace }}/moqi-im-windows
         run: |
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\_all_in_package.ps1 `
+          $log = Join-Path $env:GITHUB_WORKSPACE "nightly-build.log"
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\_all_in_package.ps1 `
             -RepoRoot "$env:GITHUB_WORKSPACE\moqi-im-windows" `
             -MoqiImeRoot "$env:GITHUB_WORKSPACE\moqi-ime" `
-            -ProtobufRoot "$env:PROTOBUF_ROOT"
+            -ProtobufRoot "$env:PROTOBUF_ROOT" 2>&1 |
+            Tee-Object -FilePath $log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            # Surface the failure as public annotations so forks without CLI
+            # credentials can still read the compiler errors.
+            Get-Content -LiteralPath $log |
+              Select-String -Pattern "error C|error LNK|fatal error|CMake Error|Exception|ISCC|Error:" |
+              Select-Object -Last 30 |
+              ForEach-Object {
+                $line = $_.Line -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A'
+                "::error::$line"
+              }
+            throw "Nightly build failed with exit code $code"
+          }
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
