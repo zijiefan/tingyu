@@ -85,12 +85,21 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content -LiteralPath $log | Select-Object -Last 60 | ForEach-Object { Write-Host $_ }
           if ($code -ne 0) {
-            Get-Content -LiteralPath $log | Select-Object -Last 40 | ForEach-Object {
-              $line = $_ -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A'
-              "::error::$line"
-            }
+            Get-Content -LiteralPath $log |
+              Select-String -Pattern "error C\d+|error LNK\d+|fatal error|CMake Error|error MSB\d+" |
+              Select-Object -First 30 |
+              ForEach-Object { Write-Host $_.Line }
+            Get-Content -LiteralPath $log | Select-Object -Last 15 | ForEach-Object { Write-Host $_ }
             throw "Nightly build failed with exit code $code"
           }
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-build-log
+          path: ${{ github.workspace }}/nightly-build.log
+          if-no-files-found: warn
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
