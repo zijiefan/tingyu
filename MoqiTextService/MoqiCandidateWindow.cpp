@@ -7,7 +7,6 @@
 
 #include <LibIME2/src/DebugLogConfig.h>
 #include <LibIME2/src/DebugLogFile.h>
-#include <LibIME2/src/DrawUtils.h>
 #include <LibIME2/src/EditSession.h>
 #include <LibIME2/src/TextService.h>
 #include <windowsx.h>
@@ -17,15 +16,9 @@
 #include <fstream>
 #include <sstream>
 
-namespace {
+#include "TingYuBrand.h"
 
-constexpr COLORREF kWindowBackground = RGB(255, 255, 255);
-constexpr COLORREF kWindowBorder = RGB(150, 150, 150);
-constexpr COLORREF kDividerColor = RGB(220, 220, 220);
-constexpr COLORREF kItemText = RGB(0, 0, 0);
-constexpr COLORREF kSelectedBackground = RGB(198, 221, 249);
-constexpr COLORREF kSelectedText = RGB(0, 0, 0);
-constexpr int kDefaultCandidateSpacing = 20;
+namespace {
 
 std::wstring currentProcessPath() {
     std::wstring buffer(MAX_PATH, L'\0');
@@ -219,43 +212,33 @@ namespace Moqi {
 CandidateWindow::CandidateWindow(Ime::TextService* service, Ime::EditSession* session)
     : Ime::ImeWindow(service),
       shown_(false),
-      selKeyWidth_(0),
-      textWidth_(0),
-      commentWidth_(0),
-      itemHeight_(0),
-      candPerRow_(1),
-      candSpacing_(kDefaultCandidateSpacing),
-      colSpacing_(0),
-      rowSpacing_(0),
-      padX_(service->isImmersive() ? 10 : 7),
-      padY_(service->isImmersive() ? 6 : 3),
-      labelGap_(6),
-      commentGap_(8),
-      borderWidth_(1),
-      borderRadius_(4),
-      minWidth_(200),
-      preeditHeight_(0),
-      preeditGap_(8),
-      contentTop_(0),
-      backgroundColor_(kWindowBackground),
-      highlightColor_(kSelectedBackground),
-      textColor_(kItemText),
-      highlightTextColor_(kSelectedText),
-      commentColor_(kItemText),
-      commentHighlightColor_(kSelectedText),
+      style_(TingYu::lightStyle()),
+      colorsConfigured_(false),
+      configuredBackground_(style_.background),
+      configuredHighlight_(style_.accent),
+      configuredText_(style_.text),
+      configuredHighlightText_(style_.accentText),
+      configuredComment_(style_.comment),
+      configuredCommentHighlight_(style_.commentSelected),
       preeditCursor_(0),
       currentSel_(0),
+      hoverSel_(-1),
       pressedSel_(-1),
+      hoverPage_(TingYu::PageButton::None),
+      pressedPage_(TingYu::PageButton::None),
       draggingWindow_(false),
       trackingMouse_(false),
-      useCursor_(false),
-      commentFont_(nullptr) {
+      useCursor_(true),
+      dirty_(true),
+      presenting_(false) {
     margin_ = 0;
 
     const HWND rawOwner = resolveCandidateOwnerWindow(session);
     const HWND owner = normalizeCandidateOwnerWindow(rawOwner, service->isImmersive(), L"ctor");
     create(owner, WS_POPUP | WS_CLIPCHILDREN,
-           WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE);
+           WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED);
+
+    view_.setStyle(style_);
 
     std::wostringstream log;
     log << L"[CandidateWindow::ctor] hwnd=" << hwnd_
@@ -272,7 +255,7 @@ STDMETHODIMP CandidateWindow::GetDescription(BSTR* pbstrDescription) {
     if (!pbstrDescription) {
         return E_INVALIDARG;
     }
-    *pbstrDescription = SysAllocString(L"Moqi candidate window");
+    *pbstrDescription = SysAllocString(TingYu::kCandidateUiDescription);
     return S_OK;
 }
 
@@ -295,6 +278,8 @@ STDMETHODIMP CandidateWindow::Show(BOOL bShow) {
         appendCandidateWindowLog(log.str());
     }
     if (shown_) {
+        syncModel();
+        present();
         show();
         enforceCandidateWindowTopmost(hwnd_, true, L"Show(TRUE)");
     } else {
@@ -389,35 +374,35 @@ STDMETHODIMP CandidateWindow::GetCurrentPage(UINT* puPage) {
 void CandidateWindow::add(CandidateUiItem item, wchar_t selKey) {
     items_.push_back(std::move(item));
     selKeys_.push_back(selKey);
+    dirty_ = true;
 }
 
 void CandidateWindow::clear() {
     items_.clear();
     selKeys_.clear();
-    itemTextWidths_.clear();
-    itemCommentWidths_.clear();
-    itemWidths_.clear();
+    hoverSel_ = -1;
+    hoverPage_ = TingYu::PageButton::None;
     if (::GetCapture() != hwnd_) {
         pressedSel_ = -1;
+        pressedPage_ = TingYu::PageButton::None;
     }
+    dirty_ = true;
 }
 
 void CandidateWindow::setCandPerRow(int n) {
     n = (std::max)(1, n);
-    if (candPerRow_ != n) {
-        candPerRow_ = n;
+    if (style_.columns != n) {
+        style_.columns = n;
         recalculateSize();
     }
 }
 
 void CandidateWindow::setCandSpacing(int spacing) {
     spacing = (std::max)(0, spacing);
-    if (candSpacing_ != spacing) {
-        candSpacing_ = spacing;
+    if (style_.columnGap != spacing) {
+        style_.columnGap = spacing;
         recalculateSize();
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
+        invalidate();
     }
 }
 
@@ -431,16 +416,14 @@ void CandidateWindow::setCurrentSel(int sel) {
     }
     if (currentSel_ != sel) {
         currentSel_ = sel;
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
+        invalidate();
     }
 }
 
 void CandidateWindow::setUseCursor(bool use) {
-    useCursor_ = use;
-    if (isVisible()) {
-        ::InvalidateRect(hwnd_, NULL, TRUE);
+    if (useCursor_ != use) {
+        useCursor_ = use;
+        invalidate();
     }
 }
 
@@ -451,9 +434,7 @@ void CandidateWindow::setPreeditText(std::wstring text) {
             preeditCursor_ = static_cast<int>(preedit_.length());
         }
         recalculateSize();
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
+        invalidate();
     }
 }
 
@@ -461,73 +442,119 @@ void CandidateWindow::setPreeditCursor(int cursor) {
     cursor = (std::max)(0, (std::min)(cursor, static_cast<int>(preedit_.length())));
     if (preeditCursor_ != cursor) {
         preeditCursor_ = cursor;
-        if (isVisible() && !preedit_.empty()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
+        if (!preedit_.empty()) {
+            invalidate();
         }
     }
 }
 
 void CandidateWindow::setCommentFont(HFONT font) {
-    if (commentFont_ != font) {
-        commentFont_ = font;
-        recalculateSize();
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
-    }
+    // Type is driven by the 听雨 style (GDI+), not by GDI HFONTs.
+    (void)font;
+}
+
+void CandidateWindow::setFont(HFONT font) {
+    // Overridden so the base class does not take ownership of a font the
+    // TextService also deletes; rendering uses the style's font faces.
+    (void)font;
 }
 
 void CandidateWindow::setBackgroundColor(COLORREF color) {
-    if (backgroundColor_ != color) {
-        backgroundColor_ = color;
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
-    }
+    configuredBackground_ = color;
+    setConfiguredColors(configuredBackground_, configuredHighlight_, configuredText_,
+                        configuredHighlightText_, configuredComment_, configuredCommentHighlight_);
 }
 
 void CandidateWindow::setHighlightColor(COLORREF color) {
-    if (highlightColor_ != color) {
-        highlightColor_ = color;
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
-    }
+    configuredHighlight_ = color;
+    setConfiguredColors(configuredBackground_, configuredHighlight_, configuredText_,
+                        configuredHighlightText_, configuredComment_, configuredCommentHighlight_);
 }
 
 void CandidateWindow::setTextColor(COLORREF color) {
-    if (textColor_ != color) {
-        textColor_ = color;
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
-    }
+    configuredText_ = color;
+    setConfiguredColors(configuredBackground_, configuredHighlight_, configuredText_,
+                        configuredHighlightText_, configuredComment_, configuredCommentHighlight_);
 }
 
 void CandidateWindow::setHighlightTextColor(COLORREF color) {
-    if (highlightTextColor_ != color) {
-        highlightTextColor_ = color;
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
-    }
+    configuredHighlightText_ = color;
+    setConfiguredColors(configuredBackground_, configuredHighlight_, configuredText_,
+                        configuredHighlightText_, configuredComment_, configuredCommentHighlight_);
 }
 
 void CandidateWindow::setCommentColor(COLORREF color) {
-    if (commentColor_ != color) {
-        commentColor_ = color;
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
-    }
+    configuredComment_ = color;
+    setConfiguredColors(configuredBackground_, configuredHighlight_, configuredText_,
+                        configuredHighlightText_, configuredComment_, configuredCommentHighlight_);
 }
 
 void CandidateWindow::setCommentHighlightColor(COLORREF color) {
-    if (commentHighlightColor_ != color) {
-        commentHighlightColor_ = color;
-        if (isVisible()) {
-            ::InvalidateRect(hwnd_, NULL, TRUE);
-        }
+    configuredCommentHighlight_ = color;
+    setConfiguredColors(configuredBackground_, configuredHighlight_, configuredText_,
+                        configuredHighlightText_, configuredComment_, configuredCommentHighlight_);
+}
+
+void CandidateWindow::setStyle(const TingYu::CandidateStyle& style) {
+    style_ = style;
+    if (colorsConfigured_) {
+        setConfiguredColors(configuredBackground_, configuredHighlight_, configuredText_,
+                            configuredHighlightText_, configuredComment_, configuredCommentHighlight_);
+    } else {
+        dirty_ = true;
+        invalidate();
+    }
+}
+
+void CandidateWindow::setConfiguredColors(COLORREF background, COLORREF highlight, COLORREF text,
+                                          COLORREF highlightText, COLORREF comment,
+                                          COLORREF commentHighlight) {
+    colorsConfigured_ = true;
+    configuredBackground_ = background;
+    configuredHighlight_ = highlight;
+    configuredText_ = text;
+    configuredHighlightText_ = highlightText;
+    configuredComment_ = comment;
+    configuredCommentHighlight_ = commentHighlight;
+
+    // Derive every dependent token from the six configured colours so a custom
+    // skin stays coherent instead of leaving default-grey badges and borders.
+    const bool dark = TingYu::luminance(background) < 0.35f;
+    style_.dark = dark;
+    style_.background = background;
+    style_.backgroundEnd = dark ? TingYu::lighten(background, 0.05f)
+                                : TingYu::darken(background, 0.03f);
+    style_.border = dark ? TingYu::lighten(background, 0.16f) : TingYu::darken(background, 0.16f);
+    style_.divider = dark ? TingYu::lighten(background, 0.12f) : TingYu::darken(background, 0.10f);
+    style_.text = text;
+    style_.comment = comment;
+    style_.accent = highlight;
+    style_.accentEnd = dark ? TingYu::lighten(highlight, 0.22f) : TingYu::lighten(highlight, 0.14f);
+    style_.accentText = highlightText;
+    style_.commentSelected = commentHighlight;
+    style_.badgeBackground = dark ? TingYu::lighten(background, 0.10f)
+                                  : TingYu::darken(background, 0.07f);
+    style_.badgeText = dark ? TingYu::lighten(comment, 0.20f) : TingYu::darken(comment, 0.25f);
+    style_.hoverBackground = dark ? TingYu::lighten(background, 0.08f)
+                                  : TingYu::darken(background, 0.045f);
+    style_.hoverBorder = dark ? TingYu::lighten(background, 0.20f)
+                              : TingYu::darken(background, 0.18f);
+    style_.pageText = comment;
+    style_.preeditText = highlight;
+    style_.caret = style_.accentEnd;
+    style_.shadowColor = dark ? RGB(0, 6, 10) : TingYu::darken(background, 0.62f);
+    dirty_ = true;
+    invalidate();
+}
+
+void CandidateWindow::setPageInfo(bool visible, int current, int total) {
+    TingYu::PageInfo& page = view_.model().page;
+    if (page.visible != visible || page.current != current || page.total != total) {
+        page.visible = visible;
+        page.current = current;
+        page.total = total;
+        recalculateSize();
+        invalidate();
     }
 }
 
@@ -582,133 +609,142 @@ void CandidateWindow::syncOwner(Ime::EditSession* session) {
     logCandidateWindowState(L"[CandidateWindow::syncOwner.state]", hwnd_);
 }
 
+void CandidateWindow::syncModel() {
+    TingYu::CandidateModel model;
+    model.preedit = preedit_;
+    model.preeditCursor = preeditCursor_;
+    model.selection = currentSel_;
+    model.hover = hoverSel_;
+    model.pressed = pressedSel_;
+    model.useCursor = useCursor_;
+    model.hoverPage = hoverPage_;
+    model.pressedPage = pressedPage_;
+    model.page = view_.model().page;
+    model.items.reserve(items_.size());
+    for (size_t i = 0; i < items_.size(); ++i) {
+        TingYu::CandidateItem item;
+        item.text = items_[i].text;
+        item.comment = items_[i].comment;
+        item.selKey = i < selKeys_.size() ? selKeys_[i] : L'1';
+        model.items.push_back(std::move(item));
+    }
+    view_.setStyle(style_);
+    view_.setModel(model);
+}
+
+void CandidateWindow::present() {
+    if (!hwnd_ || presenting_) {
+        return;
+    }
+    presenting_ = true;
+    if (dirty_) {
+        syncModel();
+        view_.render();
+        dirty_ = false;
+    }
+    TingYu::Surface& surface = view_.surface();
+    if (surface.valid()) {
+        RECT wr{};
+        ::GetWindowRect(hwnd_, &wr);
+        POINT pos{wr.left, wr.top};
+        SIZE size{surface.width(), surface.height()};
+        POINT src{0, 0};
+        BLENDFUNCTION blend{};
+        blend.BlendOp = AC_SRC_OVER;
+        blend.BlendFlags = 0;
+        blend.SourceConstantAlpha = 255;
+        blend.AlphaFormat = AC_SRC_ALPHA;
+        HDC screen = ::GetDC(nullptr);
+        ::UpdateLayeredWindow(hwnd_, screen, &pos, &size, surface.dc(), &src, 0, &blend, ULW_ALPHA);
+        ::ReleaseDC(nullptr, screen);
+    }
+    presenting_ = false;
+}
+
+void CandidateWindow::invalidate() {
+    dirty_ = true;
+    if (isVisible()) {
+        ::InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void CandidateWindow::resizeToSurface() {
+    syncModel();
+    view_.render();
+    dirty_ = false;
+    if (!hwnd_) {
+        return;
+    }
+    ::SetWindowPos(hwnd_, nullptr, 0, 0, view_.width(), view_.height(),
+                   SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
+    present();
+}
+
 void CandidateWindow::recalculateSize() {
-    if (items_.empty() && preedit_.empty()) {
-        selKeyWidth_ = 0;
-        textWidth_ = 0;
-        commentWidth_ = 0;
-        itemHeight_ = 0;
-        preeditHeight_ = 0;
-        contentTop_ = borderWidth_ + padY_;
-        resize(padX_ * 2 + borderWidth_ * 2, padY_ * 2 + borderWidth_ * 2);
-        applyWindowShape();
-        return;
-    }
-
-    HDC hdc = ::GetWindowDC(hwnd());
-    if (!hdc) {
-        return;
-    }
-
-    selKeyWidth_ = 0;
-    textWidth_ = 0;
-    commentWidth_ = 0;
-    itemHeight_ = 0;
-    preeditHeight_ = 0;
-    itemTextWidths_.assign(items_.size(), 0);
-    itemCommentWidths_.assign(items_.size(), 0);
-    itemWidths_.assign(items_.size(), 0);
-    int preeditWidth = 0;
-
-    HGDIOBJ oldFont = ::SelectObject(hdc, font_);
-    TEXTMETRICW metrics = {};
-    TEXTMETRICW commentMetrics = {};
-    for (int i = 0, n = static_cast<int>(items_.size()); i < n; ++i) {
-        SIZE selKeySize = {};
-        wchar_t selKey[] = L"?.";
-        selKey[0] = selKeys_[i];
-        ::GetTextExtentPoint32W(hdc, selKey, 2, &selKeySize);
-        selKeyWidth_ = (std::max)(selKeyWidth_, static_cast<int>(selKeySize.cx));
-
-        SIZE candidateSize = {};
-        const CandidateUiItem& item = items_[i];
-        ::GetTextExtentPoint32W(hdc, item.text.c_str(), static_cast<int>(item.text.length()), &candidateSize);
-        itemTextWidths_[i] = static_cast<int>(candidateSize.cx);
-        textWidth_ = (std::max)(textWidth_, static_cast<int>(candidateSize.cx));
-        int candidateHeight = static_cast<int>(candidateSize.cy);
-        if (!item.comment.empty() && commentFont_) {
-            SIZE commentSize = {};
-            ::SelectObject(hdc, commentFont_);
-            ::GetTextExtentPoint32W(hdc, item.comment.c_str(), static_cast<int>(item.comment.length()), &commentSize);
-            ::SelectObject(hdc, font_);
-            itemCommentWidths_[i] = static_cast<int>(commentSize.cx);
-            commentWidth_ = (std::max)(commentWidth_, static_cast<int>(commentSize.cx));
-            candidateHeight = (std::max)(candidateHeight, static_cast<int>(commentSize.cy));
-        }
-        itemHeight_ = (std::max)(itemHeight_, (std::max)(candidateHeight, static_cast<int>(selKeySize.cy)));
-    }
-    if (!preedit_.empty()) {
-        SIZE preeditSize = {};
-        ::GetTextExtentPoint32W(hdc, preedit_.c_str(), static_cast<int>(preedit_.length()), &preeditSize);
-        preeditWidth = static_cast<int>(preeditSize.cx);
-        textWidth_ = (std::max)(textWidth_, static_cast<int>(preeditSize.cx));
-        preeditHeight_ = static_cast<int>(preeditSize.cy);
-    }
-    ::GetTextMetricsW(hdc, &metrics);
-    if (commentFont_) {
-        ::SelectObject(hdc, commentFont_);
-        ::GetTextMetricsW(hdc, &commentMetrics);
-        ::SelectObject(hdc, font_);
-    }
-    ::SelectObject(hdc, oldFont);
-    ::ReleaseDC(hwnd(), hdc);
-
-    const int itemsPerRow = (std::max)(1, candPerRow_);
-    itemHeight_ = (std::max)(itemHeight_, static_cast<int>(metrics.tmHeight + metrics.tmExternalLeading + 2));
-    if (commentFont_) {
-        itemHeight_ = (std::max)(itemHeight_, static_cast<int>(commentMetrics.tmHeight + commentMetrics.tmExternalLeading + 2));
-    }
-    preeditHeight_ = preedit_.empty()
-                         ? 0
-                         : (std::max)(preeditHeight_, static_cast<int>(metrics.tmHeight + metrics.tmExternalLeading));
-
-    for (int i = 0, n = static_cast<int>(items_.size()); i < n; ++i) {
-        const int commentSectionWidth =
-            itemCommentWidths_[i] > 0 ? commentGap_ + itemCommentWidths_[i] : 0;
-        const int trailingGap = candPerRow_ > 1 ? candSpacing_ : 0;
-        itemWidths_[i] = selKeyWidth_ + labelGap_ + itemTextWidths_[i] +
-                         commentSectionWidth + trailingGap;
-    }
-
-    const int rows = (static_cast<int>(items_.size()) + itemsPerRow - 1) / itemsPerRow;
-    int candidateContentWidth = 0;
-    for (int row = 0; row < rows; ++row) {
-        const int rowStart = row * itemsPerRow;
-        const int rowEnd = (std::min)(rowStart + itemsPerRow, static_cast<int>(items_.size()));
-        int rowWidth = 0;
-        for (int i = rowStart; i < rowEnd; ++i) {
-            if (i > rowStart) {
-                rowWidth += colSpacing_;
-            }
-            rowWidth += itemWidth(i);
-        }
-        candidateContentWidth = (std::max)(candidateContentWidth, rowWidth);
-    }
-    const int contentWidth = (std::max)(candidateContentWidth, preeditWidth);
-    const int width = (std::max)(minWidth_, padX_ * 2 + contentWidth) + borderWidth_ * 2;
-    int contentHeight = rows * itemHeight_ + (std::max)(0, rows - 1) * rowSpacing_;
-    if (!preedit_.empty()) {
-        contentTop_ = borderWidth_ + padY_ + preeditHeight_ + preeditGap_;
-        contentHeight += preeditHeight_ + preeditGap_;
-    } else {
-        contentTop_ = borderWidth_ + padY_;
-    }
-    const int height = padY_ * 2 + contentHeight + borderWidth_ * 2;
-    resize(width, height);
-    applyWindowShape();
-
+    resizeToSurface();
     std::wostringstream log;
     log << L"[CandidateWindow::recalculateSize] items=" << items_.size()
-        << L" width=" << width << L" height=" << height
-        << L" perRow=" << candPerRow_;
+        << L" width=" << view_.width() << L" height=" << view_.height()
+        << L" perRow=" << style_.columns;
     appendCandidateWindowLog(log.str());
+}
+
+void CandidateWindow::move(int x, int y) {
+    Ime::ImeWindow::move(x, y);
+    present();
+}
+
+void CandidateWindow::moveToInputRect(const RECT& caretRect) {
+    if (!hwnd_) {
+        return;
+    }
+    if (dirty_) {
+        syncModel();
+        view_.render();
+        dirty_ = false;
+    }
+    const int w = view_.width();
+    const int h = view_.height();
+    const int insetX = static_cast<int>(view_.marginLeft());
+    const int insetY = static_cast<int>(view_.marginTop());
+
+    int x = caretRect.left - insetX;
+    int y = caretRect.bottom - insetY;
+
+    RECT probe{x, y, x + w, y + h};
+    HMONITOR monitor = ::MonitorFromRect(&probe, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    RECT work{0, 0, ::GetSystemMetrics(SM_CXSCREEN), ::GetSystemMetrics(SM_CYSCREEN)};
+    if (::GetMonitorInfoW(monitor, &mi)) {
+        work = mi.rcWork;
+    }
+
+    // Prefer flipping above the caret over covering the line being typed.
+    if (y + h > work.bottom) {
+        const int above = caretRect.top - insetY - h;
+        y = above >= work.top ? above : work.bottom - h;
+    }
+    const int workLeft = work.left;
+    const int workTop = work.top;
+    const int workRight = work.right;
+    const int workBottom = work.bottom;
+    x = (std::max)(workLeft, (std::min)(x, workRight - w));
+    y = (std::max)(workTop, (std::min)(y, workBottom - h));
+
+    ::SetWindowPos(hwnd_, nullptr, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+    present();
 }
 
 LRESULT CandidateWindow::wndProc(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-    case WM_PAINT:
-        onPaint();
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        ::BeginPaint(hwnd_, &ps);
+        ::EndPaint(hwnd_, &ps);
+        present();
         return 0;
+    }
     case WM_ERASEBKGND:
         return TRUE;
     case WM_LBUTTONDOWN:
@@ -728,188 +764,66 @@ LRESULT CandidateWindow::wndProc(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
+    case WM_SETCURSOR: {
+        POINT pt{};
+        ::GetCursorPos(&pt);
+        ::ScreenToClient(hwnd_, &pt);
+        const bool interactive = view_.hitTest(static_cast<float>(pt.x), static_cast<float>(pt.y)) >= 0 ||
+                                 view_.hitTestPage(static_cast<float>(pt.x), static_cast<float>(pt.y)) !=
+                                     TingYu::PageButton::None;
+        ::SetCursor(::LoadCursorW(nullptr, interactive ? IDC_HAND : IDC_ARROW));
+        return TRUE;
+    }
+    case WM_SETTINGCHANGE:
+    case WM_SYSCOLORCHANGE:
+    case WM_DPICHANGED:
+        if (auto* service = static_cast<Moqi::TextService*>(textService_)) {
+            service->refreshCandidateAppearance();
+        }
+        invalidate();
+        return 0;
     default:
         return Window::wndProc(msg, wp, lp);
     }
 }
 
-void CandidateWindow::onPaint() {
-    PAINTSTRUCT ps = {};
-    BeginPaint(hwnd_, &ps);
-    HDC hdc = ps.hdc;
-
-    RECT rc = {};
-    GetClientRect(hwnd_, &rc);
-    HDC memdc = ::CreateCompatibleDC(hdc);
-    HBITMAP membmp = ::CreateCompatibleBitmap(hdc, rc.right - rc.left, rc.bottom - rc.top);
-    HGDIOBJ oldBitmap = ::SelectObject(memdc, membmp);
-    HGDIOBJ oldFont = ::SelectObject(memdc, font_);
-    ::SetBkMode(memdc, TRANSPARENT);
-
-    HBRUSH backgroundBrush = ::CreateSolidBrush(backgroundColor_);
-    HBRUSH borderBrush = ::CreateSolidBrush(kWindowBorder);
-    HRGN windowRgn = ::CreateRoundRectRgn(
-        rc.left, rc.top, rc.right + 1, rc.bottom + 1,
-        borderRadius_ * 2, borderRadius_ * 2);
-    ::FillRect(memdc, &rc, static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH)));
-    ::FillRgn(memdc, windowRgn, backgroundBrush);
-    ::FrameRgn(memdc, windowRgn, borderBrush, borderWidth_, borderWidth_);
-
-    int y = borderWidth_ + padY_;
-    if (!preedit_.empty()) {
-        RECT preeditRc = {
-            borderWidth_ + padX_,
-            y,
-            rc.right - borderWidth_ - padX_,
-            y + preeditHeight_};
-        ::SetTextColor(memdc, textColor_);
-        ::DrawTextW(memdc, preedit_.c_str(), static_cast<int>(preedit_.length()), &preeditRc,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        paintPreeditCursor(memdc, preeditRc);
-
-        const int dividerY = preeditRc.bottom + preeditGap_ / 2;
-        HPEN dividerPen = ::CreatePen(PS_SOLID, 1, kDividerColor);
-        HGDIOBJ oldPen = ::SelectObject(memdc, dividerPen);
-        ::MoveToEx(memdc, borderWidth_ + padX_, dividerY, nullptr);
-        ::LineTo(memdc, rc.right - borderWidth_ - padX_, dividerY);
-        ::SelectObject(memdc, oldPen);
-        ::DeleteObject(dividerPen);
+void CandidateWindow::updateHover(int x, int y) {
+    const int idx = view_.hitTest(static_cast<float>(x), static_cast<float>(y));
+    const TingYu::PageButton page = view_.hitTestPage(static_cast<float>(x), static_cast<float>(y));
+    if (idx != hoverSel_ || page != hoverPage_) {
+        hoverSel_ = idx;
+        hoverPage_ = page;
+        invalidate();
     }
-
-    int col = 0;
-    int x = borderWidth_ + padX_;
-    y = contentTop_;
-    for (int i = 0, n = static_cast<int>(items_.size()); i < n; ++i) {
-        paintItem(memdc, i, x, y);
-        ++col;
-        if (col >= candPerRow_) {
-            col = 0;
-            x = borderWidth_ + padX_;
-            y += itemHeight_ + rowSpacing_;
-        } else {
-            x += colSpacing_ + itemWidth(i);
-        }
-    }
-
-    ::BitBlt(hdc, 0, 0, rc.right - rc.left, rc.bottom - rc.top, memdc, 0, 0, SRCCOPY);
-
-    ::DeleteObject(windowRgn);
-    ::DeleteObject(borderBrush);
-    ::DeleteObject(backgroundBrush);
-    ::SelectObject(memdc, oldFont);
-    ::SelectObject(memdc, oldBitmap);
-    ::DeleteObject(membmp);
-    ::DeleteDC(memdc);
-    EndPaint(hwnd_, &ps);
-}
-
-void CandidateWindow::paintItem(HDC hdc, int index, int x, int y) {
-    const bool selected = useCursor_ && index == currentSel_;
-
-    RECT itemRc = {x, y, x + itemWidth(index), y + itemHeight_};
-    RECT highlightRc = itemRc;
-    RECT selRc = itemRc;
-    selRc.right = selRc.left + selKeyWidth_;
-    RECT textRc = itemRc;
-    textRc.left += selKeyWidth_ + labelGap_;
-    textRc.right = textRc.left + itemTextWidth(index);
-    RECT commentRc = textRc;
-    commentRc.left = textRc.right + commentGap_;
-    commentRc.right = commentRc.left + itemCommentWidth(index);
-
-    const COLORREF bgColor = selected ? highlightColor_ : backgroundColor_;
-    const COLORREF textColor = selected ? highlightTextColor_ : textColor_;
-    const COLORREF selColor = selected ? highlightTextColor_ : textColor_;
-    const COLORREF commentColor = selected ? commentHighlightColor_ : commentColor_;
-
-    if (selected) {
-        if (candPerRow_ == 1) {
-            RECT clientRc = {};
-            ::GetClientRect(hwnd_, &clientRc);
-            highlightRc.left = borderWidth_ + padX_;
-            highlightRc.right = clientRc.right - borderWidth_ - padX_;
-        }
-        HBRUSH highlightBrush = ::CreateSolidBrush(bgColor);
-        ::FillRect(hdc, &highlightRc, highlightBrush);
-        ::DeleteObject(highlightBrush);
-    }
-
-    wchar_t selKey[] = L"?.";
-    selKey[0] = selKeys_[index];
-    const COLORREF oldColor = ::SetTextColor(hdc, selColor);
-    ::DrawTextW(hdc, selKey, 2, &selRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-
-    ::SetTextColor(hdc, textColor);
-    const CandidateUiItem& item = items_[index];
-    HGDIOBJ oldFont = ::SelectObject(hdc, font_);
-    ::DrawTextW(hdc, item.text.c_str(), static_cast<int>(item.text.length()), &textRc,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    if (!item.comment.empty() && commentFont_) {
-        ::SelectObject(hdc, commentFont_);
-        ::SetTextColor(hdc, commentColor);
-        ::DrawTextW(hdc, item.comment.c_str(), static_cast<int>(item.comment.length()), &commentRc,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    }
-    ::SelectObject(hdc, oldFont);
-    ::SetTextColor(hdc, oldColor);
-}
-
-void CandidateWindow::paintPreeditCursor(HDC hdc, const RECT& preeditRc) {
-    if (preedit_.empty()) {
-        return;
-    }
-
-    const int cursor = (std::max)(0, (std::min)(preeditCursor_, static_cast<int>(preedit_.length())));
-    SIZE beforeSize = {};
-    if (cursor > 0) {
-        ::GetTextExtentPoint32W(hdc, preedit_.c_str(), cursor, &beforeSize);
-    }
-    const int cursorX = preeditRc.left + static_cast<int>(beforeSize.cx);
-    const int cursorWidth = 2;
-    RECT cursorRc = {
-        cursorX,
-        preeditRc.top + 1,
-        cursorX + cursorWidth,
-        preeditRc.bottom - 1};
-    HBRUSH cursorBrush = ::CreateSolidBrush(textColor_);
-    ::FillRect(hdc, &cursorRc, cursorBrush);
-    ::DeleteObject(cursorBrush);
-}
-
-int CandidateWindow::hitTestCandidate(POINT pt) const {
-    if (items_.empty()) {
-        return -1;
-    }
-
-    RECT clientRc = {};
-    ::GetClientRect(hwnd_, &clientRc);
-    for (int i = 0, n = static_cast<int>(items_.size()); i < n; ++i) {
-        RECT rect = {};
-        itemRect(i, rect);
-        if (candPerRow_ == 1) {
-            rect.left = borderWidth_ + padX_;
-            rect.right = clientRc.right - borderWidth_ - padX_;
-        }
-        if (::PtInRect(&rect, pt)) {
-            return i;
-        }
-    }
-    return -1;
 }
 
 void CandidateWindow::onLButtonDown(WPARAM wp, LPARAM lp) {
     POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-    const int hitIndex = hitTestCandidate(pt);
-    if (hitIndex >= 0) {
-        pressedSel_ = hitIndex;
+    const TingYu::PageButton page = view_.hitTestPage(static_cast<float>(pt.x), static_cast<float>(pt.y));
+    if (page != TingYu::PageButton::None) {
+        pressedPage_ = page;
+        pressedSel_ = -1;
         draggingWindow_ = false;
         ::SetCapture(hwnd_);
+        invalidate();
+        return;
+    }
+    const int hitIndex = view_.hitTest(static_cast<float>(pt.x), static_cast<float>(pt.y));
+    if (hitIndex >= 0) {
+        pressedSel_ = hitIndex;
+        pressedPage_ = TingYu::PageButton::None;
+        draggingWindow_ = false;
+        ::SetCapture(hwnd_);
+        invalidate();
         return;
     }
 
     pressedSel_ = -1;
-    draggingWindow_ = true;
-    Ime::ImeWindow::onLButtonDown(wp, lp);
+    pressedPage_ = TingYu::PageButton::None;
+    if (view_.insidePanel(static_cast<float>(pt.x), static_cast<float>(pt.y))) {
+        draggingWindow_ = true;
+        Ime::ImeWindow::onLButtonDown(wp, lp);
+    }
 }
 
 void CandidateWindow::onLButtonUp(WPARAM wp, LPARAM lp) {
@@ -918,26 +832,41 @@ void CandidateWindow::onLButtonUp(WPARAM wp, LPARAM lp) {
         ::ReleaseCapture();
     }
 
+    POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+
     if (draggingWindow_) {
         draggingWindow_ = false;
         Ime::ImeWindow::onLButtonUp(wp, lp);
         return;
     }
 
-    POINT pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-    const int hitIndex = hitTestCandidate(pt);
+    if (pressedPage_ != TingYu::PageButton::None) {
+        const TingYu::PageButton released =
+            view_.hitTestPage(static_cast<float>(pt.x), static_cast<float>(pt.y));
+        if (released == pressedPage_) {
+            if (auto* service = static_cast<Moqi::TextService*>(textService_)) {
+                service->changeCandidatePage(pressedPage_ == TingYu::PageButton::Prev);
+            }
+        }
+        pressedPage_ = TingYu::PageButton::None;
+        invalidate();
+        return;
+    }
+
+    const int hitIndex = view_.hitTest(static_cast<float>(pt.x), static_cast<float>(pt.y));
     if (pressedSel_ >= 0 && hitIndex >= 0 &&
         (hitIndex == currentSel_ || hitIndex == pressedSel_)) {
-        if (auto* textService = static_cast<Moqi::TextService*>(textService_)) {
-            textService->selectCandidate(hitIndex);
+        if (auto* service = static_cast<Moqi::TextService*>(textService_)) {
+            service->selectCandidate(hitIndex);
         }
     }
     pressedSel_ = -1;
+    invalidate();
 }
 
 void CandidateWindow::onMouseMove(WPARAM wp, LPARAM lp) {
     if (!trackingMouse_) {
-        TRACKMOUSEEVENT tme = {};
+        TRACKMOUSEEVENT tme{};
         tme.cbSize = sizeof(tme);
         tme.dwFlags = TME_LEAVE;
         tme.hwndTrack = hwnd_;
@@ -950,10 +879,16 @@ void CandidateWindow::onMouseMove(WPARAM wp, LPARAM lp) {
         Ime::ImeWindow::onMouseMove(wp, lp);
         return;
     }
+    updateHover(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
 }
 
 void CandidateWindow::onMouseLeave() {
     trackingMouse_ = false;
+    if (hoverSel_ != -1 || hoverPage_ != TingYu::PageButton::None) {
+        hoverSel_ = -1;
+        hoverPage_ = TingYu::PageButton::None;
+        invalidate();
+    }
 }
 
 void CandidateWindow::onMouseWheel(WPARAM wp, LPARAM) {
@@ -961,62 +896,9 @@ void CandidateWindow::onMouseWheel(WPARAM wp, LPARAM) {
     if (delta == 0) {
         return;
     }
-    if (auto* textService = static_cast<Moqi::TextService*>(textService_)) {
-        textService->changeCandidatePage(delta > 0);
+    if (auto* service = static_cast<Moqi::TextService*>(textService_)) {
+        service->changeCandidatePage(delta > 0);
     }
-}
-
-void CandidateWindow::itemRect(int index, RECT& rect) const {
-    const int row = index / candPerRow_;
-    int x = borderWidth_ + padX_;
-    const int rowStart = row * candPerRow_;
-    for (int i = rowStart; i < index; ++i) {
-        x += itemWidth(i) + colSpacing_;
-    }
-    rect.left = x;
-    rect.top = contentTop_ + row * (itemHeight_ + rowSpacing_);
-    rect.right = rect.left + itemWidth(index);
-    rect.bottom = rect.top + itemHeight_;
-}
-
-int CandidateWindow::itemWidth(int index) const {
-    if (index >= 0 && index < static_cast<int>(itemWidths_.size())) {
-        return itemWidths_[index];
-    }
-    const int commentSectionWidth = commentWidth_ > 0 ? commentGap_ + commentWidth_ : 0;
-    const int trailingGap = candPerRow_ > 1 ? candSpacing_ : 0;
-    return selKeyWidth_ + labelGap_ + textWidth_ + commentSectionWidth + trailingGap;
-}
-
-int CandidateWindow::itemTextWidth(int index) const {
-    if (index >= 0 && index < static_cast<int>(itemTextWidths_.size())) {
-        return itemTextWidths_[index];
-    }
-    return textWidth_;
-}
-
-int CandidateWindow::itemCommentWidth(int index) const {
-    if (index >= 0 && index < static_cast<int>(itemCommentWidths_.size())) {
-        return itemCommentWidths_[index];
-    }
-    return commentWidth_;
-}
-
-void CandidateWindow::applyWindowShape() {
-    if (!hwnd_) {
-        return;
-    }
-
-    RECT rc = {};
-    ::GetClientRect(hwnd_, &rc);
-    if (rc.right <= rc.left || rc.bottom <= rc.top) {
-        return;
-    }
-
-    HRGN region = ::CreateRoundRectRgn(
-        rc.left, rc.top, rc.right + 1, rc.bottom + 1,
-        borderRadius_ * 2, borderRadius_ * 2);
-    ::SetWindowRgn(hwnd_, region, TRUE);
 }
 
 } // namespace Moqi

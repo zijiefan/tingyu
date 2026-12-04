@@ -26,6 +26,7 @@
 #include <LibIME2/src/LangBarButton.h>
 #include "MoqiImeModule.h"
 #include "MoqiCandidateWindow.h"
+#include "TingYuStyle.h"
 #include <sys/types.h>
 #include "MoqiClient.h"
 #include <algorithm>
@@ -36,6 +37,7 @@ namespace Moqi {
 
 class TextService: public Ime::TextService {
 	friend class Client;
+	friend class CandidateWindow;
 public:
 	TextService(ImeModule* module);
 
@@ -162,6 +164,7 @@ public:
 
 	void setCandBackgroundColor(COLORREF color) {
 		candBackgroundColor_ = color;
+		candColorsConfigured_ = true;
 	}
 
 	COLORREF candHighlightColor() const {
@@ -170,6 +173,7 @@ public:
 
 	void setCandHighlightColor(COLORREF color) {
 		candHighlightColor_ = color;
+		candColorsConfigured_ = true;
 	}
 
 	COLORREF candTextColor() const {
@@ -178,6 +182,7 @@ public:
 
 	void setCandTextColor(COLORREF color) {
 		candTextColor_ = color;
+		candColorsConfigured_ = true;
 	}
 
 	COLORREF candHighlightTextColor() const {
@@ -186,6 +191,7 @@ public:
 
 	void setCandHighlightTextColor(COLORREF color) {
 		candHighlightTextColor_ = color;
+		candColorsConfigured_ = true;
 	}
 
 	COLORREF candCommentColor() const {
@@ -194,6 +200,7 @@ public:
 
 	void setCandCommentColor(COLORREF color) {
 		candCommentColor_ = color;
+		candColorsConfigured_ = true;
 	}
 
 	COLORREF candCommentHighlightColor() const {
@@ -202,7 +209,24 @@ public:
 
 	void setCandCommentHighlightColor(COLORREF color) {
 		candCommentHighlightColor_ = color;
+		candColorsConfigured_ = true;
 	}
+
+	// 听雨 appearance knobs beyond the legacy six colours.
+	int candTheme() const { return candTheme_; }
+	void setCandTheme(int mode) { candTheme_ = mode; }
+	int candRadius() const { return candRadius_; }
+	void setCandRadius(int v) { candRadius_ = v; }
+	int candShadowSize() const { return candShadowSize_; }
+	void setCandShadowSize(int v) { candShadowSize_ = v; }
+	float candOpacity() const { return candOpacity_; }
+	void setCandOpacity(float v) { candOpacity_ = v; }
+	bool candShowBadges() const { return candShowBadges_; }
+	void setCandShowBadges(bool v) { candShowBadges_ = v; }
+	bool candShowPage() const { return candShowPage_; }
+	void setCandShowPage(bool v) { candShowPage_ = v; }
+	bool candGlow() const { return candGlow_; }
+	void setCandGlow(bool v) { candGlow_ = v; }
 
 	bool inlinePreedit() const {
 		return inlinePreedit_;
@@ -378,6 +402,14 @@ private:
 	COLORREF candHighlightTextColor_;
 	COLORREF candCommentColor_;
 	COLORREF candCommentHighlightColor_;
+	bool candColorsConfigured_;
+	int candTheme_;
+	int candRadius_;
+	int candShadowSize_;
+	float candOpacity_;
+	bool candShowBadges_;
+	bool candShowPage_;
+	bool candGlow_;
 	bool inlinePreedit_;
 	bool autoPairQuotes_;
 	bool suppressNextCompositionTerminatedNotification_;

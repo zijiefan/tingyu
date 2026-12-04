@@ -19,6 +19,7 @@
 
 
 #include "MoqiLangBarButton.h"
+#include "TingYuBrand.h"
 #include "MoqiTextService.h"
 #include "libIME2/src/Utils.h"
 #include <filesystem>
@@ -123,13 +124,13 @@ void LangBarButton::updateFromJson(const Json::Value& info) {
 	const Json::Value& textValue = info["text"];
 	if (textValue.isString()) {
 		std::wstring text = utf8ToUtf16(textValue.asCString());
-		setText(text.c_str());
+		setText(TingYu::rebrand(text).c_str());
 	}
 
 	const Json::Value& tooltipValue = info["tooltip"];
 	if (tooltipValue.isString()) {
 		std::wstring tooltip = utf8ToUtf16(tooltipValue.asCString());
-		setTooltip(tooltip.c_str());
+		setTooltip(TingYu::rebrand(tooltip).c_str());
 	}
 
 	// update style of the button

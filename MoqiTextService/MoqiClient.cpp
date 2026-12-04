@@ -680,6 +680,23 @@ void Client::updateUI(const Json::Value &data) {
       if (parseHexColor(value.asCString(), color)) {
         textService_->setCandCommentHighlightColor(color);
       }
+    } else if (value.isString() && strcmp(name, "candTheme") == 0) {
+      const std::string theme = value.asCString();
+      textService_->setCandTheme(theme == "dark" ? 2 : (theme == "light" ? 1 : 0));
+    } else if (value.isInt() && strcmp(name, "candRadius") == 0) {
+      textService_->setCandRadius(value.asInt());
+    } else if (value.isInt() && strcmp(name, "candShadowSize") == 0) {
+      textService_->setCandShadowSize(value.asInt());
+    } else if (value.isDouble() && strcmp(name, "candOpacity") == 0) {
+      textService_->setCandOpacity(static_cast<float>(value.asDouble()));
+    } else if (value.isInt() && strcmp(name, "candOpacity") == 0) {
+      textService_->setCandOpacity(static_cast<float>(value.asInt()));
+    } else if (value.isBool() && strcmp(name, "candShowBadges") == 0) {
+      textService_->setCandShowBadges(value.asBool());
+    } else if (value.isBool() && strcmp(name, "candShowPage") == 0) {
+      textService_->setCandShowPage(value.asBool());
+    } else if (value.isBool() && strcmp(name, "candGlow") == 0) {
+      textService_->setCandGlow(value.asBool());
     }
   }
   textService_->applyCandidateAppearanceNow();
@@ -2059,8 +2076,8 @@ void Client::ensureLocalStatusButton() {
   if (buttons_.find("windows-mode-icon") != buttons_.end()) return;
   Json::Value info;
   info["id"] = "windows-mode-icon";
-  info["text"] = "Moqi";
-  info["tooltip"] = "Moqi: backend mode unavailable; input passes through on communication failure";
+  info["text"] = "听雨";
+  info["tooltip"] = "听雨：后端模式不可用；通信失败时输入直接透传";
   info["enable"] = false;
   auto button = Ime::ComPtr<Moqi::LangBarButton>::takeover(
       Moqi::LangBarButton::fromJson(textService_, info));

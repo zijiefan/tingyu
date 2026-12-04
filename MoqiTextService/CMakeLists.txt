@@ -11,6 +11,7 @@ configure_file("MoqiTextService.rc.in" "MoqiTextService.rc" @ONLY)
 
 include_directories(
     ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/TingYuUi
     ${MOQI_GENERATED_PROTO_ROOT}
     ${MOQI_PROTOBUF_INCLUDE_DIR}
     ${MOQI_PROTOBUF_ABSL_INCLUDE_DIR}
@@ -42,6 +43,7 @@ add_dependencies(MoqiTextService moqi_proto_cpp_gen)
 
 target_link_libraries(MoqiTextService
     libIME2_static
+    tingyu_ui
     ${MOQI_PROTOBUF_TARGET}
     jsoncpp_lib_static
 )

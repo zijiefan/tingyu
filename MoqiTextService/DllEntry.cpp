@@ -1,4 +1,5 @@
 #include "MoqiImeModule.h"
+#include "TingYuBrand.h"
 #include "resource.h"
 #include <iostream>
 #include <fstream>
@@ -237,7 +238,7 @@ static inline Ime::LangProfileInfo langProfileFromJson(std::wstring file, std::s
 		for (const char* field : {"name", "guid", "locale", "fallbackLocale", "icon"}) {
 			if (!json[field].isString()) throw std::runtime_error("Invalid profile field");
 		}
-		auto name = utf8ToUtf16(json["name"].asCString());
+		auto name = TingYu::rebrand(utf8ToUtf16(json["name"].asCString()));
 		if (name.empty()) throw std::runtime_error("Empty profile name");
 		guid = json["guid"].asCString();
 		auto guidStr = utf8ToUtf16(guid.c_str());

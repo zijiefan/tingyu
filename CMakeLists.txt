@@ -158,6 +158,7 @@ endif()
 
 add_subdirectory("${PROJECT_SOURCE_DIR}/jsoncpp")
 
+add_subdirectory("${PROJECT_SOURCE_DIR}/TingYuUi")
 add_subdirectory("${PROJECT_SOURCE_DIR}/libIME2")
 add_subdirectory("${PROJECT_SOURCE_DIR}/libuv")
 add_subdirectory("${PROJECT_SOURCE_DIR}/MoqiTextService")

@@ -86,6 +86,7 @@ private:
 	void runGuiThread();
 	LPCTSTR registerWndClass(WNDCLASSEX& wndClass) const;
 	LRESULT wndProc(UINT msg, WPARAM wp, LPARAM lp);
+	void paintTrayMenuItem(DRAWITEMSTRUCT* dis) const;
 	void requestShutdown();
 	void createShellNotifyIcon();
 	void destroyShellNotifyIcon();

@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROTOBUF_VERSION: "33.5"
+
+jobs:
+  build-test:
+    name: Build & test (Win32 + x64)
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout moqi-im-windows
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Download protoc
+        run: |
+          $protocRoot = Join-Path $env:RUNNER_TEMP "protoc-$env:PROTOBUF_VERSION-win64"
+          $zipPath = Join-Path $env:RUNNER_TEMP "protoc-$env:PROTOBUF_VERSION-win64.zip"
+
+          if (Test-Path -LiteralPath $protocRoot) {
+            Remove-Item -LiteralPath $protocRoot -Recurse -Force
+          }
+
+          Invoke-WebRequest `
+            -Uri "https://github.com/protocolbuffers/protobuf/releases/download/v$env:PROTOBUF_VERSION/protoc-$env:PROTOBUF_VERSION-win64.zip" `
+            -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath $protocRoot -Force
+
+          "PROTOBUF_ROOT=$protocRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Configure Win32 (full solution + regression tests)
+        run: |
+          cmake -S . -B build-vs32 -G "Visual Studio 17 2022" -A Win32 `
+            -DMOQI_BUILD_TESTS=ON `
+            -DMOQI_PROTOBUF_ROOT="$env:PROTOBUF_ROOT" `
+            -DMOQI_PROTOC_EXECUTABLE="$env:PROTOBUF_ROOT\bin\protoc.exe"
+
+      - name: Build Win32
+        run: cmake --build build-vs32 --config Release
+
+      - name: Run regression tests
+        run: ctest --test-dir build-vs32 -C Release --output-on-failure
+
+      - name: Configure x64 (text service + appearance studio)
+        run: |
+          cmake -S . -B build-vs64 -G "Visual Studio 17 2022" -A x64 `
+            -DMOQI_PROTOBUF_ROOT="$env:PROTOBUF_ROOT" `
+            -DMOQI_PROTOC_EXECUTABLE="$env:PROTOBUF_ROOT\bin\protoc.exe"
+
+      - name: Build x64
+        run: cmake --build build-vs64 --config Release --target MoqiTextService MoqiCandidatePreview
+
+      - name: Upload appearance studio (Win32)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tingyu-studio-win32
+          path: build-vs32/Release/MoqiCandidatePreview.exe
+          if-no-files-found: error
+
+      - name: Upload appearance studio (x64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tingyu-studio-x64
+          path: build-vs64/Release/MoqiCandidatePreview.exe
+          if-no-files-found: error
+
+      - name: Upload text service binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: tingyu-textservice
+          path: |
+            build-vs32/Release/MoqiTextService.dll
+            build-vs64/Release/MoqiTextService.dll
+          if-no-files-found: error

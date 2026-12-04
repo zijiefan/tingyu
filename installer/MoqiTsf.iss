@@ -2,9 +2,9 @@
 ; Build: install Inno Setup 6, then run build-installer.ps1 -StageDir <stage root>
 ; AppId / IME CLSID: keep stable across releases (ARP upgrade path).
 
-#define MyAppName "墨奇输入法"
-#define MyAppPublisher "Moqi"
-#define MyAppURL "https://github.com/gaboolic/moqi-im-windows"
+#define MyAppName "听雨输入法"
+#define MyAppPublisher "TingYu"
+#define MyAppURL "https://github.com/zijiefan/tingyu"
 #define MyAppId "{{C7A6A2D5-16C7-4BE4-8F52-E96D6D6A9E42}"
 #define ImeClsid "{{8F204C91-2D7A-4B3E-9E1F-6A5C0D8B2E7F}}"
 
@@ -157,7 +157,7 @@ begin
       HelperInstallSucceeded := True;
       if HadExistingInstall then
         SuppressibleMsgBox(
-          '检测到这是一次覆盖安装。若当前会话里仍有旧的 TSF 实例，墨奇可能要在注销或重启 Windows 后才能立即恢复正常输入。',
+          '检测到这是一次覆盖安装。若当前会话里仍有旧的 TSF 实例，听雨可能要在注销或重启 Windows 后才能立即恢复正常输入。',
           mbInformation, MB_OK, IDOK);
     end
     else if ResultCode = SetupHelperExitRestartRequired then

@@ -1,4 +1,4 @@
-Moqi IM for Windows — graphical installer (Inno Setup 6)
+TingYu IM for Windows (听雨输入法) — graphical installer (Inno Setup 6)
 ========================================================
 
 Produces:
@@ -23,9 +23,9 @@ Output:
   installer\dist\moqi-im-windows-setup.exe
 
 Uninstall:
-  - Settings -> Apps -> Moqi IM for Windows, or
+  - Settings -> Apps -> TingYu IM for Windows (听雨输入法), or
   - Run unins000.exe in the install folder, or
-  - Start menu -> Moqi IM for Windows -> Uninstall
+  - Start menu -> TingYu IM for Windows (听雨输入法) -> Uninstall
 
 Notes:
   - x64 only installer; it deploys Win32 payload to `%ProgramFiles(x86)%\MoqiIM` and x64 DLL to `%ProgramFiles%\MoqiIM`.

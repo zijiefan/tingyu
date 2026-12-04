@@ -18,6 +18,7 @@
 //
 
 #include "PipeServer.h"
+#include "TingYuStyle.h"
 #include "PipeClient.h"
 #include <Windows.h>
 #include <Lmcons.h> // for UNLEN
@@ -185,14 +186,14 @@ void PipeServer::initBackendServers(const std::wstring &topDirPath) {
   }
   if (backends_.empty()) {
     logger_->error("No valid backends found in {}", utf8Codec.to_bytes(topDirPath));
-    enqueueTrayNotification(L"墨奇安装不完整", L"未找到有效的算法配置，请重新安装墨奇输入法。", NIIF_ERROR);
+    enqueueTrayNotification(L"听雨安装不完整", L"未找到有效的算法配置，请重新安装听雨输入法。", NIIF_ERROR);
   }
 
   // maps language profiles to backend names
   initInputMethods(topDirPath);
   if (backendMap_.empty()) {
     logger_->error("No language profile metadata found in {}", utf8Codec.to_bytes(topDirPath));
-    enqueueTrayNotification(L"墨奇安装不完整", L"未找到输入法配置，请重新安装墨奇输入法。", NIIF_ERROR);
+    enqueueTrayNotification(L"听雨安装不完整", L"未找到输入法配置，请重新安装听雨输入法。", NIIF_ERROR);
   }
 }
 
@@ -649,6 +650,23 @@ LRESULT PipeServer::wndProc(UINT msg, WPARAM wp, LPARAM lp) {
       break;
     }
     break;
+  case WM_MEASUREITEM: {
+    auto* mis = reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
+    if (mis->CtlType == ODT_MENU) {
+      mis->itemWidth = 216;
+      mis->itemHeight = mis->itemData == 0 ? 9 : 36;
+      return TRUE;
+    }
+    break;
+  }
+  case WM_DRAWITEM: {
+    auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+    if (dis->CtlType == ODT_MENU) {
+      paintTrayMenuItem(dis);
+      return TRUE;
+    }
+    break;
+  }
   case WM_CLOSE:
     logger_->info("Received WM_CLOSE");
     requestShutdown();
@@ -706,7 +724,7 @@ void PipeServer::createShellNotifyIcon() {
     shellNotifyIconData_.hIcon = ::LoadIcon(NULL, IDI_APPLICATION);
   }
 
-  wcscpy_s(shellNotifyIconData_.szTip, L"墨奇输入法");
+  wcscpy_s(shellNotifyIconData_.szTip, L"听雨输入法");
 
   ::Shell_NotifyIcon(NIM_ADD, &shellNotifyIconData_);
 }
@@ -747,22 +765,93 @@ void PipeServer::showPopupMenu() const {
   ::GetCursorPos(&pos);
 
   HMENU hmenu = ::CreatePopupMenu();
-  // FIXME: make this translatable later
   bool debugEnabled = logLevel_ <= spdlog::level::debug;
-  ::AppendMenu(hmenu, MF_STRING | MF_ENABLED | (debugEnabled ? MF_CHECKED : 0),
-               ID_ENABLE_DEBUG_LOG, L"开启调试");
-  ::AppendMenu(hmenu, MF_STRING | MF_ENABLED, ID_SHOW_DEBUG_LOGS,
-               L"打开日志");
-  ::AppendMenu(hmenu, MF_SEPARATOR, 0, 0);
-  ::AppendMenu(hmenu, MF_STRING | MF_ENABLED, ID_RESTART_Moqi_BACKENDS,
-               L"重启墨奇引擎");
-  ::AppendMenu(hmenu, MF_STRING | MF_ENABLED, ID_EXIT_Moqi,
-               L"退出墨奇引擎");
+  const auto append = [&](UINT id, bool checked) {
+    ::AppendMenu(hmenu, MF_OWNERDRAW | MF_ENABLED | (checked ? MF_CHECKED : 0),
+                 id, reinterpret_cast<LPCTSTR>(static_cast<ULONG_PTR>(id)));
+  };
+  append(ID_ENABLE_DEBUG_LOG, debugEnabled);
+  append(ID_SHOW_DEBUG_LOGS, false);
+  ::AppendMenu(hmenu, MF_OWNERDRAW | MF_SEPARATOR, 0, nullptr);
+  append(ID_RESTART_Moqi_BACKENDS, false);
+  append(ID_EXIT_Moqi, false);
 
   ::SetForegroundWindow(hwnd_);
   ::TrackPopupMenu(hmenu, TPM_LEFTALIGN | TPM_BOTTOMALIGN, pos.x, pos.y, 0,
                    hwnd_, NULL);
   ::DestroyMenu(hmenu);
+}
+
+void PipeServer::paintTrayMenuItem(DRAWITEMSTRUCT* dis) const {
+  const bool dark = TingYu::systemPrefersDark();
+  const COLORREF surface = dark ? RGB(24, 38, 48) : RGB(252, 253, 254);
+  const COLORREF text = dark ? RGB(233, 243, 247) : RGB(20, 35, 44);
+  const COLORREF muted = dark ? RGB(140, 168, 183) : RGB(107, 132, 148);
+  const COLORREF accent = TingYu::Palette::kRainBright;
+  const COLORREF hover = dark ? TingYu::mix(surface, accent, 0.22f)
+                              : TingYu::mix(surface, accent, 0.14f);
+
+  HDC hdc = dis->hDC;
+  RECT rc = dis->rcItem;
+  HBRUSH bg = ::CreateSolidBrush(surface);
+  ::FillRect(hdc, &rc, bg);
+  ::DeleteObject(bg);
+
+  if (dis->itemData == 0) {
+    HPEN pen = ::CreatePen(PS_SOLID, 1, dark ? RGB(46, 71, 86) : RGB(216, 228, 234));
+    HGDIOBJ old = ::SelectObject(hdc, pen);
+    ::MoveToEx(hdc, rc.left + 12, rc.top + 4, nullptr);
+    ::LineTo(hdc, rc.right - 12, rc.top + 4);
+    ::SelectObject(hdc, old);
+    ::DeleteObject(pen);
+    return;
+  }
+
+  const wchar_t* label = L"";
+  switch (dis->itemID) {
+  case ID_ENABLE_DEBUG_LOG: label = L"开启调试"; break;
+  case ID_SHOW_DEBUG_LOGS: label = L"打开日志"; break;
+  case ID_RESTART_Moqi_BACKENDS: label = L"重启听雨引擎"; break;
+  case ID_EXIT_Moqi: label = L"退出听雨引擎"; break;
+  default: break;
+  }
+
+  const bool selected = (dis->itemState & ODS_SELECTED) != 0;
+  if (selected) {
+    RECT hr{rc.left + 5, rc.top + 2, rc.right - 5, rc.bottom - 2};
+    HBRUSH hb = ::CreateSolidBrush(hover);
+    HPEN hp = ::CreatePen(PS_SOLID, 1, TingYu::mix(surface, accent, 0.5f));
+    HGDIOBJ ob = ::SelectObject(hdc, hb);
+    HGDIOBJ op = ::SelectObject(hdc, hp);
+    ::RoundRect(hdc, hr.left, hr.top, hr.right, hr.bottom, 14, 14);
+    ::SelectObject(hdc, ob);
+    ::SelectObject(hdc, op);
+    ::DeleteObject(hb);
+    ::DeleteObject(hp);
+    // accent tick on the left edge of the highlighted row
+    RECT bar{rc.left + 5, rc.top + 8, rc.left + 8, rc.bottom - 8};
+    HBRUSH ab = ::CreateSolidBrush(accent);
+    ::FillRect(hdc, &bar, ab);
+    ::DeleteObject(ab);
+  }
+
+  if (dis->itemState & ODS_CHECKED) {
+    RECT dot{rc.left + 14, rc.top + 14, rc.left + 22, rc.bottom - 14};
+    HBRUSH db = ::CreateSolidBrush(accent);
+    ::FillRect(hdc, &dot, db);
+    ::DeleteObject(db);
+  }
+
+  static HFONT font = ::CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+                                    L"Microsoft YaHei UI");
+  HGDIOBJ oldFont = ::SelectObject(hdc, font);
+  ::SetBkMode(hdc, TRANSPARENT);
+  ::SetTextColor(hdc, selected ? text : (dis->itemState & ODS_GRAYED ? muted : text));
+  RECT tr{rc.left + 30, rc.top, rc.right - 12, rc.bottom};
+  ::DrawTextW(hdc, label, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+  ::SelectObject(hdc, oldFont);
 }
 
 bool PipeServer::isCloudClipboardEnabled() const {
@@ -860,7 +949,7 @@ void PipeServer::runGuiThread() {
 
   WNDCLASSEX wndClass;
   auto wndClassAtom = registerWndClass(wndClass);
-  hwnd_ = ::CreateWindowEx(0, LPCTSTR(wndClassAtom), L"墨奇输入法", 0, 0, 0, 0, 0,
+  hwnd_ = ::CreateWindowEx(0, LPCTSTR(wndClassAtom), L"听雨输入法", 0, 0, 0, 0, 0,
                            HWND_DESKTOP, NULL, wndClass.hInstance, this);
 
   if (hwnd_ != nullptr) {

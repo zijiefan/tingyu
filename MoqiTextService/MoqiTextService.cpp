@@ -357,6 +357,14 @@ TextService::TextService(ImeModule* module):
 	candHighlightTextColor_(RGB(0, 0, 0)),
 	candCommentColor_(RGB(0, 0, 0)),
 	candCommentHighlightColor_(RGB(0, 0, 0)),
+	candColorsConfigured_(false),
+	candTheme_(0),
+	candRadius_(-1),
+	candShadowSize_(-1),
+	candOpacity_(-1.0f),
+	candShowBadges_(true),
+	candShowPage_(true),
+	candGlow_(true),
 	inlinePreedit_(true),
 	autoPairQuotes_(false),
 	suppressNextCompositionTerminatedNotification_(false),
@@ -1015,7 +1023,7 @@ bool TextService::moveCandidateWindowToInputRect(Ime::EditSession* session, cons
 	}
 
 	// FIXME: where should we put the candidate window?
-	candidateWindow_->move(nextPos.x, nextPos.y);
+	candidateWindow_->moveToInputRect(textRect);
 	hasLastCandidateWindowPos_ = true;
 	lastCandidateWindowPos_ = nextPos;
 	lastCandidateWindowMoveTick_ = now;
@@ -1214,13 +1222,53 @@ void TextService::refreshCandidateAppearance() {
 	if (!candidateWindow_) {
 		return;
 	}
+
+	// The backend still ships the pre-听雨 default palette; treat that exact
+	// combination as "no custom skin" so installs get the new default look.
+	const bool legacyPalette =
+		candBackgroundColor_ == RGB(255, 255, 255) &&
+		candHighlightColor_ == RGB(198, 221, 249) &&
+		candTextColor_ == RGB(0, 0, 0) &&
+		candHighlightTextColor_ == RGB(0, 0, 0) &&
+		candCommentColor_ == RGB(0, 0, 0) &&
+		candCommentHighlightColor_ == RGB(0, 0, 0);
+	const bool usePreset = !candColorsConfigured_ || legacyPalette;
+
+	TingYu::CandidateStyle style =
+		(candTheme_ == 2 || (candTheme_ == 0 && TingYu::systemPrefersDark()))
+			? TingYu::darkStyle()
+			: TingYu::lightStyle();
+	style.fontFace = candFontName_.empty() ? std::wstring(L"Microsoft YaHei UI") : candFontName_;
+	style.commentFontFace =
+		candCommentFontName_.empty() ? std::wstring(kDefaultCommentFontFace) : candCommentFontName_;
+	style.fontSize = candFontSize_;
+	style.commentFontSize = candCommentFontSize_;
+	style.preeditFontSize = (std::max)(11, candFontSize_ - 1);
+	style.columns = candPerRow_;
+	style.columnGap = candSpacing_;
+	style.dpiScale = TingYu::dpiForWindow(candidateWindow_->hwnd()) / 96.0f;
+	if (candRadius_ >= 0) {
+		style.radius = candRadius_;
+	}
+	if (candShadowSize_ >= 0) {
+		style.shadowSize = candShadowSize_;
+		style.showShadow = candShadowSize_ > 0;
+	}
+	if (candOpacity_ >= 0.0f) {
+		style.opacity = candOpacity_;
+	}
+	style.showBadges = candShowBadges_;
+	style.showPage = candShowPage_;
+	style.glowSelection = candGlow_;
+
+	candidateWindow_->setStyle(style);
+	if (!usePreset) {
+		candidateWindow_->setConfiguredColors(candBackgroundColor_, candHighlightColor_,
+			candTextColor_, candHighlightTextColor_, candCommentColor_, candCommentHighlightColor_);
+	}
 	candidateWindow_->setUseCursor(candUseCursor_);
 	candidateWindow_->setCandPerRow(candPerRow_);
 	candidateWindow_->setCandSpacing(candSpacing_);
-	candidateWindow_->setBackgroundColor(candBackgroundColor_);
-	candidateWindow_->setHighlightColor(candHighlightColor_);
-	candidateWindow_->setTextColor(candTextColor_);
-	candidateWindow_->setHighlightTextColor(candHighlightTextColor_);
 	candidateWindow_->setPreeditText(effectiveInlinePreedit() ? L"" : candidatePreedit_);
 	candidateWindow_->setPreeditCursor(effectiveInlinePreedit() ? 0 : candidatePreeditCursor_);
 	candidateWindow_->recalculateSize();

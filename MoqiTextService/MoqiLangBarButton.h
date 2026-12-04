@@ -39,7 +39,7 @@ public:
 	void setLocalFallback(bool value) {
 		if (localFallback_ && !value) {
 			setEnabled(true);
-			setTooltip(L"Moqi");
+			setTooltip(L"听雨");
 		}
 		localFallback_ = value;
 	}

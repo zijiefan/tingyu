@@ -1,8 +1,8 @@
-# 墨奇输入法 Windows版
+# 听雨输入法 Windows版
 
-墨染清风书雅韵，奇思逸趣入诗文。
+一帘疏雨，满纸清音。
 
-Windows 端的输入法前端，负责把 `moqi-ime` 后端接入 **Microsoft Text Services Framework (TSF)**，并提供候选窗、语言栏按钮、组合串上屏等 Windows 平台能力。
+听雨（原墨奇）Windows 端的输入法前端，负责把 `moqi-ime` 后端接入 **Microsoft Text Services Framework (TSF)**，并提供候选窗、语言栏按钮、组合串上屏等 Windows 平台能力。
 
 当前状态：已实现 **[Rime / 中州韵](https://github.com/rime/librime)** 输入法接入，**fcitx5** 输入法接入中。
 
@@ -19,10 +19,12 @@ Windows 端的输入法前端，负责把 `moqi-ime` 后端接入 **Microsoft Te
 
 ## 快速开始
 
-下载安装包：[moqi-im-windows-setup.exe](https://github.com/gaboolic/moqi-im-windows/releases)
+下载安装包：[moqi-im-windows-setup.exe](https://github.com/zijiefan/tingyu/releases)
 
 ## 特色功能
 
+- 全新「听雨」候选窗：圆角 layered 窗口、柔和投影、天青渐变选中胶囊、序号徽标、拼音 chips 与页码指示；支持明亮 / 夜雨双主题并跟随系统深色模式，全部尺寸按 DPI 缩放
+- 外观调校工作台（`MoqiCandidatePreview`）：滑杆 / 开关 / 色板实时调字号、圆角、内边距、行距、列数、阴影、不透明度与主色，可导出 JSON / YAML 皮肤或一键写入外观配置
 - 托盘切换输入法状态：中英文 全半角 简繁
 - 外观编辑：主题皮肤切换、字体调整、主题色切换、自定义快捷键。一般功能都可通过托盘图标右键修改，强烈自定义修改需求可修改C:\Users\用户名\AppData\Roaming\Moqi\appearance_config.json  现在已支持导入皮肤，可选yaml文件
 - 默认使用白霜拼音，支持切换方案集、切换输入方案、更新配置
@@ -88,6 +90,28 @@ ai功能演示：<https://github.com/gaboolic/moqi-im-windows/issues/4>
 ![输入2](others/imgs/input-mo.png)
 ![输入3](others/imgs/input-qi.png)
 
+## 听雨外观配置
+
+候选窗外观仍由 `%APPDATA%\Moqippearance_config.json` 驱动（目录名保持不变，兼容旧安装）。
+除原有键外，Windows 侧新增以下可选键，缺省时使用听雨默认值：
+
+| 键 | 类型 | 含义 |
+| --- | --- | --- |
+| `candTheme` | `"auto"` / `"light"` / `"dark"` | 主题；auto 跟随系统深色模式 |
+| `candRadius` | int | 面板圆角（逻辑像素） |
+| `candShadowSize` | int | 投影半径，0 关闭投影 |
+| `candOpacity` | float 0.4–1 | 面板不透明度 |
+| `candShowBadges` | bool | 序号徽标 |
+| `candShowPage` | bool | 页码指示与翻页按钮 |
+| `candGlow` | bool | 选中胶囊光晕 |
+
+运行外观调校工作台可直接预览并导出这些键：构建后运行 `MoqiCandidatePreview.exe`，
+调好后可「导出 JSON / YAML」或「应用到输入法」（会先备份原配置为 `appearance_config.json.bak`）。
+
+> 重命名只影响用户可见名称（输入法显示名、托盘、安装器、版本信息）。
+> CLSID、命名管道、注册表键、`%APPDATA%\Moqi` 目录与二进制文件名保持不变，
+> 因此与 `moqi-ime` 后端的协议和旧安装的升级路径不受影响。
+
 ## 运行架构
 
 ```
@@ -152,6 +176,14 @@ Windows 侧的职责主要是：
 - `scripts`：构建脚本
 - `installer/`：Inno Setup 安装器脚本与输出目录
 
+## 持续集成与打包
+
+- `CI`（pull_request / 手动）：Win32 全量 + 回归测试（`ctest`）、x64 文本服务与外观调校台，产物含 `tingyu-studio-win32/x64`、`tingyu-textservice`。
+- `Nightly`（push 到 main）：连同兄弟仓库 `moqi-ime` 一起构建并产出安装包 `moqi-im-windows-setup.exe`，发布到 `nightly` release，同时附带外观调校台。
+- `Release`（发布 release 时）：同上安装包并上传为 release 资产。
+
+本机若无 Visual Studio 2022，可直接下载上述 artifact 中的调校台预览新外观；完整输入法安装请走 nightly / release 安装包。
+
 ## 构建
 
 前置：**Visual Studio 2022**、**CMake 3.21+**、Windows SDK。
@@ -179,4 +211,4 @@ Windows 侧的职责主要是：
 
 ### Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=gaboolic/moqi-im-windows&type=Date)](https://star-history.com/#gaboolic/moqi-im-windows&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=zijiefan/tingyu&type=Date)](https://star-history.com/#zijiefan/tingyu&Date)

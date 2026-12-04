@@ -22,13 +22,13 @@ BEGIN
     BEGIN
         BLOCK "080404b0"
         BEGIN
-            VALUE "CompanyName", "Moqi"
-            VALUE "FileDescription", "墨奇输入法"
+            VALUE "CompanyName", "TingYu"
+            VALUE "FileDescription", "听雨输入法"
             VALUE "FileVersion", "@MOQI_VERSION_MAJOR@.@MOQI_VERSION_MINOR@.@MOQI_VERSION_PATCH@"
             VALUE "InternalName", "MoqiLauncher.exe"
             VALUE "LegalCopyright", "Copyright (C) 2013-2016 Moqi developers"
             VALUE "OriginalFilename", "MoqiLauncher.exe"
-            VALUE "ProductName", "墨奇输入法"
+            VALUE "ProductName", "听雨输入法"
             VALUE "ProductVersion", "@MOQI_VERSION_MAJOR@.@MOQI_VERSION_MINOR@.@MOQI_VERSION_PATCH@"
         END
     END

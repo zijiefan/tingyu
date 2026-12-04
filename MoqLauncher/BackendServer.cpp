@@ -197,7 +197,7 @@ void BackendServer::reportStartFailure(int error, const std::string& executableP
       now - lastFailureNotificationTick_ >= 30000) {
     lastFailureNotificationTick_ = now;
     pipeServer_->enqueueTrayNotification(
-        L"墨奇引擎启动失败", L"请检查安装文件是否完整或被安全软件拦截；可从托盘打开日志查看具体原因。", NIIF_ERROR);
+        L"听雨引擎启动失败", L"请检查安装文件是否完整或被安全软件拦截；可从托盘打开日志查看具体原因。", NIIF_ERROR);
   }
 }
 
