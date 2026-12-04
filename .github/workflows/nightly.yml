@@ -113,7 +113,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tingyu-studio-${{ github.event.release.tag_name || github.sha }}
-          path: ${{ github.workspace }}/moqi-im-windows/build-vs32/Release/MoqiCandidatePreview.exe
+          path: ${{ github.workspace }}/moqi-im-windows/build-vs32/**/MoqiCandidatePreview.exe
           if-no-files-found: error
 
       - name: Publish nightly release

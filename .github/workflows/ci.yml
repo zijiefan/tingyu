@@ -71,14 +71,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tingyu-studio-win32
-          path: build-vs32/Release/MoqiCandidatePreview.exe
+          path: build-vs32/**/MoqiCandidatePreview.exe
           if-no-files-found: error
 
       - name: Upload appearance studio (x64)
         uses: actions/upload-artifact@v4
         with:
           name: tingyu-studio-x64
-          path: build-vs64/Release/MoqiCandidatePreview.exe
+          path: build-vs64/**/MoqiCandidatePreview.exe
           if-no-files-found: error
 
       - name: Upload text service binaries
@@ -86,6 +86,6 @@ jobs:
         with:
           name: tingyu-textservice
           path: |
-            build-vs32/Release/MoqiTextService.dll
-            build-vs64/Release/MoqiTextService.dll
+            build-vs32/**/MoqiTextService.dll
+            build-vs64/**/MoqiTextService.dll
           if-no-files-found: error
