@@ -23,6 +23,7 @@
 #include "MoqiTextService.h"
 #include "libIME2/src/Utils.h"
 #include <filesystem>
+#include <cwctype>
 
 // this is the GUID of the IME mode icon in Windows 8
 // the value is not available in older SDK versions, so let's define it ourselves.
@@ -81,6 +82,22 @@ void LangBarButton::setIconFile(std::wstring filePath) {
         path = std::filesystem::path(module->programDir()) / path;
     }
     filePath = path.lexically_normal().wstring();
+    // The backend still ships the 墨 glyph for the mode button; swap in the
+    // 雨 icon shipped with the installer so the language bar matches 听雨.
+    const std::wstring baseName = [&] {
+        std::wstring n = path.filename().wstring();
+        for (auto& ch : n) ch = static_cast<wchar_t>(::towlower(ch));
+        return n;
+    }();
+    if (baseName == L"mo.ico" || baseName == L"moqi.ico") {
+        auto* mod = static_cast<Moqi::ImeModule*>(textService()->imeModule().operator->());
+        if (mod && !mod->programDir().empty()) {
+            const std::wstring brand = mod->programDir() + L"\\tingyu.ico";
+            if (::GetFileAttributesW(brand.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                filePath = brand;
+            }
+        }
+    }
     if (filePath == iconFile_ && iconLoaded_) return;
     iconFile_ = std::move(filePath);
     HICON loaded = iconFile_.empty() ? nullptr : static_cast<HICON>(::LoadImageW(
