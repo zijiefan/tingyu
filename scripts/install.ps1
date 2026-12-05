@@ -212,6 +212,11 @@ $dll64 = Resolve-ArtifactPath -Label "x64 MoqiTextService.dll" -Candidates @(
 Copy-IfExists -Source $dll64 -Destination (Join-Path $stageX64Root "MoqiTextService.dll")
 Copy-IfExists -Source $dll64 -Destination (Join-Path $stageWin32X64Root "MoqiTextService.dll")
 
+# 听雨 brand icon: registered by the TSF profile and shown in ARP/uninstall.
+$brandIcon = Join-Path $RepoRoot "installer\assets\tingyu.ico"
+Copy-IfExists -Source $brandIcon -Destination (Join-Path $stageWin32Root "tingyu.ico")
+Copy-IfExists -Source $brandIcon -Destination (Join-Path $stageX64Root "tingyu.ico")
+
 if (-not (Test-Path -LiteralPath $MoqiImeSource)) {
     throw "Moqi IME source not found: $MoqiImeSource (use -MoqiImeSource; complete installers require the backend)."
 }

@@ -229,6 +229,31 @@ STDAPI DllUnregisterServer(void) {
 	return logRegistrationResult(L"unregister", hr);
 }
 
+// The backend profile points at its own 墨 glyph icon. Prefer the 雨 icon
+// shipped by the installer so the language switcher matches the 听雨 brand.
+static std::wstring shippedBrandIcon() {
+	wchar_t path[MAX_PATH] = {};
+	DWORD bytes = sizeof(path);
+	const REGSAM views[2] = {KEY_WOW64_64KEY, KEY_WOW64_32KEY};
+	for (REGSAM view : views) {
+		HKEY key = nullptr;
+		if (::RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\MoqiIM", 0,
+		                    KEY_QUERY_VALUE | view, &key) != ERROR_SUCCESS) {
+			continue;
+		}
+		const LONG read = ::RegGetValueW(key, nullptr, L"InstallDir", RRF_RT_REG_SZ,
+		                                 nullptr, path, &bytes);
+		::RegCloseKey(key);
+		if (read == ERROR_SUCCESS && path[0]) {
+			std::wstring icon = std::wstring(path) + L"\\tingyu.ico";
+			if (::GetFileAttributesW(icon.c_str()) != INVALID_FILE_ATTRIBUTES) {
+				return icon;
+			}
+		}
+	}
+	return {};
+}
+
 static inline Ime::LangProfileInfo langProfileFromJson(std::wstring file, std::string& guid, int defaultIconIndex) {
 	// load the json file to get the info of input method
 	std::ifstream fp(file, std::ifstream::binary);
@@ -255,6 +280,10 @@ static inline Ime::LangProfileInfo langProfileFromJson(std::wstring file, std::s
 			if (p != file.npos) {
 				iconFile = file.substr(0, p + 1) + iconFile;
 			}
+		}
+		const std::wstring brandIcon = shippedBrandIcon();
+		if (!brandIcon.empty()) {
+			iconFile = brandIcon;
 		}
 		if ((!LocaleNameToLCID(locale.c_str(), 0) &&
 		     !LocaleNameToLCID(fallbackLocale.c_str(), 0)) || iconFile.empty() ||
