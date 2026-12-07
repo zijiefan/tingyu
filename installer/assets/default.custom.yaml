@@ -1,0 +1,11 @@
+# 听雨输入法 · Rime 全局补丁（可选）
+# 安装时仅在该文件不存在时写入 %APPDATA%\Moqi\Rime\default.custom.yaml。
+# 修改后需在托盘菜单「更新配置 / 重新部署」后生效。
+patch:
+  # 默认只有左 Shift 切换中英（Shift_R: noop），且要求 Shift 单独按下并释放。
+  # 这里让左右 Shift 都能切换，减少「按了没反应」的情况。
+  ascii_composer/switch_key/Shift_L: commit_code
+  ascii_composer/switch_key/Shift_R: commit_code
+  # 明确 '~' 在半角/全角下都上屏半角 '~'，避免被全角映射成 '～'。
+  punctuator/half_shape/'~': '~'
+  punctuator/full_shape/'~': '~'

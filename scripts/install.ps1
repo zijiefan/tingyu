@@ -217,6 +217,15 @@ $brandIcon = Join-Path $RepoRoot "installer\assets\tingyu.ico"
 Copy-IfExists -Source $brandIcon -Destination (Join-Path $stageWin32Root "tingyu.ico")
 Copy-IfExists -Source $brandIcon -Destination (Join-Path $stageX64Root "tingyu.ico")
 
+# Optional Rime patch: both Shift keys toggle CN/EN; ~ stays half-width.
+# Only written when the user has no default.custom.yaml yet.
+$userRime = Join-Path $env:APPDATA "Moqi\Rime"
+$customDst = Join-Path $userRime "default.custom.yaml"
+if (-not (Test-Path -LiteralPath $customDst)) {
+    New-Item -ItemType Directory -Path $userRime -Force | Out-Null
+    Copy-IfExists -Source (Join-Path $RepoRoot "installer\assets\default.custom.yaml") -Destination $customDst
+}
+
 if (-not (Test-Path -LiteralPath $MoqiImeSource)) {
     throw "Moqi IME source not found: $MoqiImeSource (use -MoqiImeSource; complete installers require the backend)."
 }

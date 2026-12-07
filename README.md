@@ -90,6 +90,12 @@ ai功能演示：<https://github.com/gaboolic/moqi-im-windows/issues/4>
 ![输入2](others/imgs/input-mo.png)
 ![输入3](others/imgs/input-qi.png)
 
+## 按键手感
+
+- 中英切换默认由 Rime `ascii_composer` 决定：上游配置仅左 Shift 切换、且要求 Shift 单独按下并释放（期间按了其它键就不切换），这是 Rime 的既有语义，不是故障。
+- 安装包会在 `%APPDATA%\Moqi\Rime\default.custom.yaml` **不存在时**写入一份补丁：左右 Shift 均可切换、`~` 在半角/全角下都上屏半角 `~`。已存在该文件则不覆盖；修改后需托盘「更新配置 / 重新部署」。
+- 快速连按 Shift 偶发不切换还与后端「同键连按去重」有关（moqi-ime `rime.go` 的 lastKeyDownCode 跳过逻辑），属后端行为，需后端侧修复。
+
 ## 听雨外观配置
 
 候选窗外观仍由 `%APPDATA%\Moqippearance_config.json` 驱动（目录名保持不变，兼容旧安装）。
